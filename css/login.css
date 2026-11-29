@@ -1,0 +1,87 @@
+/* Estilos del login */
+
+html {
+    min-height: 100%;
+}
+
+/* Colores del escudo de la escuela */
+:root {
+  --azul: #0874c9;
+  --azul-oscuro: #073b70;
+  --texto: #101820;
+  --celeste: #d7eafa;
+  --rojo: #bd2925;
+  --verde: #187344;
+  --amarillo: #f2c230;
+  --borde: #17212b;
+}
+
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: "Segoe UI", system-ui, Arial, sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+    color: var(--texto);
+
+    background-image: url("../img/image.png");
+    background-size: cover;
+    background-position: center center;
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+}
+
+button, input, select, textarea { font-family: inherit; }
+
+h2 { color: var(--azul-oscuro); margin: 0 0 16px 0; font-size: 27px; letter-spacing: -.5px; }
+h3 { color: var(--azul-oscuro); margin: 0 0 12px 0; font-size: 18px; }
+main { padding: 0 0 20px 0; }
+
+.icono { width: 22px; height: 22px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Formularios */
+.fila { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; align-items: end; margin-bottom: 14px; }
+.fila-herramienta { grid-template-columns: 1fr 100px auto; }
+label { display: block; font-size: 14px; font-weight: bold; margin-bottom: 4px; }
+label small { display: block; font-weight: normal; color: #4d6179; margin-top: 4px; }
+input, select, textarea {
+  display: block; width: 100%; margin-top: 5px; font-size: 16px; padding: 0 12px;
+  border: 1.5px solid var(--borde); border-radius: 14px; background: white; color: var(--texto);
+}
+input, select { height: 44px; }
+textarea { padding: 10px 12px; line-height: 1.45; resize: vertical; }
+input[readonly] { background: #eef4fa; }
+input:focus, select:focus, textarea:focus { outline: 3px solid rgba(8, 116, 201, .2); border-color: var(--azul); }
+
+.filtros { display: flex; align-items: end; flex-wrap: wrap; gap: 14px; margin: 0 0 18px; padding: 18px 20px; background: #fffdf7; border: 1.5px solid var(--borde); border-radius: 18px; box-shadow: 0 6px 18px rgba(15, 60, 112, .09); }
+.filtros label { min-width: 170px; flex: 1; margin-bottom: 0; }
+
+/* Botones */
+.btn { font-size: 16px; font-weight: 800; border: 1.5px solid var(--borde); border-radius: 20px; height: 44px; padding: 0 24px; background: var(--azul); color: white; cursor: pointer; }
+.btn:hover { background: var(--azul-oscuro); }
+.btn.secundario { background: #e5f1fc; color: var(--azul-oscuro); }
+.btn.secundario:hover { background: #c9e3fa; }
+
+/* Login */
+.pagina-login { min-height: 100vh; }
+.login-layout { min-height: 100vh; display: grid; place-items: center; padding: 28px; }
+.login-panel { width: min(440px, 100%); background: white; border: 2px solid var(--borde); border-top: 7px solid var(--azul); border-radius: 26px; padding: 38px 42px; box-shadow: 0 14px 35px rgba(7, 59, 112, .2); }
+.login-logo { display: block; width: 104px; height: 104px; margin: 0 auto 14px; object-fit: contain; border: 2px solid var(--borde); border-radius: 50%; background: white; padding: 3px; }
+.login-kicker { text-align: center; color: var(--azul-oscuro); font-size: 12px; font-weight: 800; letter-spacing: 1.1px; text-transform: uppercase; margin: 0; }
+.login-panel h1 { text-align: center; color: var(--azul-oscuro); font-size: 27px; letter-spacing: -.7px; margin: 9px 0 5px; }
+.login-subtitulo { text-align: center; color: #344b60; margin: 0 0 28px; font-size: 14px; }
+.login-panel form label { margin: 15px 0 6px; }
+.login-panel form input { border-radius: 11px; height: 48px; margin-top: 0; }
+.campo-password { position: relative; }
+.campo-password input { padding-right: 68px; }
+.campo-password button { position: absolute; right: 8px; top: 7px; height: 34px; padding: 0 10px; border: 1.5px solid var(--borde); border-radius: 8px; background: #dcecfb; color: var(--azul-oscuro); font-weight: 700; cursor: pointer; }
+.btn-login { width: 100%; margin-top: 20px; border-radius: 11px; height: 48px; }
+.error-login { color: var(--rojo); font-size: 13px; min-height: 18px; margin: 8px 0 0; }
+.login-pie { text-align: center; color: #344b60; font-size: 11px; margin: 25px 0 0; }
+
+@media (max-width: 620px) {
+  .login-panel { padding: 30px 23px; }
+  h2 { font-size: 24px; }
+}

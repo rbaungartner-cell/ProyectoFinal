@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Acceso | Pañol E.E.S.T. N°4</title>
+  <link rel="icon" href="img/logo-escuela.jpg">
+  <link rel="stylesheet" href="css/login.css">
+</head>
+<body class="pagina-login">
+  <main class="login-layout">
+    <section class="login-panel">
+      <img class="login-logo" src="img/logo-escuela.jpg" alt="Pañol">
+      <p class="login-kicker">E.E.S.T. N°4 «Antártida»</p>
+      <h1>Bienvenido al pañol</h1>
+      <p class="login-subtitulo">Ingresá tu usuario y contraseña para continuar</p>
+      <form id="formLogin" autocomplete="off">
+        <label for="usuarioLogin">Usuario</label>
+        <input id="usuarioLogin" name="usuario" type="text" placeholder="admin o tu DNI" required>
+        <label for="claveLogin">Contraseña</label>
+        <div class="campo-password">
+          <input id="claveLogin" name="password" type="password" placeholder="Ingresá tu contraseña" required>
+          <button type="button" id="verClave" aria-label="Mostrar contraseña">Ver</button>
+        </div>
+        <p id="errorLogin" class="error-login" role="alert"></p>
+        <button class="btn btn-login" type="submit">Ingresar al sistema</button>
+      </form>
+      <p class="login-pie">Sistema de gestión de herramientas y préstamos</p>
+    </section>
+  </main>
+  <script src="js/login.js"></script>
+</body>
+</html>
