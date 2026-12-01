@@ -1,4 +1,3 @@
-// Inicio de sesión.
 
 const API_URL = "api/index.php";
 const formLogin = document.getElementById("formLogin");
@@ -6,7 +5,6 @@ const errorLogin = document.getElementById("errorLogin");
 const campoClave = document.getElementById("claveLogin");
 const botonVer = document.getElementById("verClave");
 
-// Si ya hay una sesión abierta, entramos al panel.
 fetch(API_URL + "/sesion")
   .then(function (respuesta) {
     if (respuesta.ok) {
@@ -14,7 +12,6 @@ fetch(API_URL + "/sesion")
     }
   })
   .catch(function () {
-    // Si no hay sesión, se queda en el login.
   });
 
 formLogin.addEventListener("submit", async function (evento) {

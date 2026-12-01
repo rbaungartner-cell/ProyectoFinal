@@ -1,4 +1,3 @@
-// Funciones generales del panel.
 
 "use strict";
 
@@ -20,7 +19,6 @@ function ErrorNegocio(mensaje) {
 }
 let sesion = null;
 
-// Este objeto permite insertar HTML sin volver a escapar una plantilla completa.
 function Crudo(texto) {
   this.texto = texto;
 }
@@ -82,7 +80,6 @@ function $(id) {
   return document.getElementById(id);
 }
 
-// Fechas.
 function dos(numero) {
   return String(numero).padStart(2, "0");
 }
@@ -103,7 +100,6 @@ function textoTurno(nombre) {
   return nombre;
 }
 
-// Elementos que se repiten en las pantallas.
 function etiqueta(texto, color) {
   if (color === undefined) {
     color = "";
@@ -262,7 +258,6 @@ function conEspera(funcion, milisegundos) {
   };
 }
 
-// Cada pantalla registra las acciones de sus botones.
 const Acciones = {};
 
 function registrarAcciones(mapa) {
@@ -285,7 +280,6 @@ function conectarEventos() {
   });
 }
 
-// Todas las consultas a PHP pasan por esta función.
 async function pedir(metodo, ruta, cuerpo) {
   const opcionesPedido = { method: metodo, headers: {} };
 
@@ -358,14 +352,20 @@ const Api = {
   resumen: function () { return pedir("GET", "resumen"); },
   ubicaciones: function () { return pedir("GET", "ubicaciones"); },
   profesores: function () { return pedir("GET", "profesores"); },
+  crearProfesor: function (datos) { return pedir("POST", "profesores", datos); },
+  editarProfesor: function (id, datos) { return pedir("PATCH", "profesores/" + id, datos); },
+  eliminarProfesor: function (id) { return pedir("DELETE", "profesores/" + id); },
 
   herramientas: {
     listar: function () { return pedir("GET", "herramientas"); },
     crear: function (datos) { return pedir("POST", "herramientas", datos); },
-    reponer: function (id, cantidad) { return pedir("POST", "herramientas/" + id + "/reposicion", { Cantidad: cantidad }); },
+    reponer: function (id, datos) { return pedir("POST", "herramientas/" + id + "/reposicion", typeof datos === "object" ? datos : { Cantidad: datos }); },
     enviarAReparacion: function (id, cantidad) { return pedir("POST", "herramientas/" + id + "/reparacion", { Cantidad: cantidad }); },
+    devolverDeReparacion: function (id, cantidad) {
+    return pedir("POST", "herramientas/" + id + "/reparacion-devolucion", { Cantidad: cantidad });},
     darDeBaja: function (id, cantidad) { return pedir("POST", "herramientas/" + id + "/baja", { Cantidad: cantidad }); },
-    eliminar: function (id) { return pedir("DELETE", "herramientas/" + id); }
+    eliminar: function (id) { return pedir("DELETE", "herramientas/" + id); },
+    editar: function (id, datos) { return pedir("PATCH", "herramientas/" + id, datos); }
   },
 
   ejemplares: {
@@ -379,7 +379,8 @@ const Api = {
     crear: function (datos) { return pedir("POST", "prestamos", datos); },
     registrarDevolucion: function (id, lineas) { return pedir("POST", "prestamos/" + id + "/devoluciones", { lineas: lineas }); },
     agregarHerramienta: function (id, idEjemplar, cantidad) {
-      return pedir("POST", "prestamos/" + id + "/herramientas", { Id_ejemplar: idEjemplar, cantidad: cantidad });
+      const item = idEjemplar < 0 ? { Id_herramienta: Math.abs(idEjemplar), cantidad: cantidad } : { Id_ejemplar: idEjemplar, cantidad: cantidad };
+      return pedir("POST", "prestamos/" + id + "/herramientas", item);
     }
   },
 
@@ -390,6 +391,7 @@ const Api = {
   personal: {
     listar: function () { return pedir("GET", "personal"); },
     agregar: function (datos) { return pedir("POST", "personal", datos); },
-    eliminar: function (dni) { return pedir("DELETE", "personal/" + encodeURIComponent(dni)); }
+    eliminar: function (dni) { return pedir("DELETE", "personal/" + encodeURIComponent(dni)); },
+    editar: function (dni, datos) { return pedir("PATCH", "personal/" + encodeURIComponent(dni), datos); }
   }
 };

@@ -1,570 +1,210 @@
 <?php
-// Préstamos y devoluciones.
 
-const SQL_PRESTAMOS = "
-    SELECT p.*, CONCAT(pr.Apellido, ', ', pr.Nombre) AS Profesor,
-           IF(p.DNI_usuario = ?, 'Administración', CONCAT(u.Nombre, ' ', u.Apellido)) AS Usuario
-    FROM Prestamo p
-    JOIN Profesor pr ON pr.Id_profesor = p.Id_profesor
-    JOIN Usuario u ON u.DNI_usuario = p.DNI_usuario";
+const SQL_PRESTAMOS = "SELECT p.*, CONCAT(pr.Apellido, ', ', pr.Nombre) AS Profesor, IF(u.Rol = 'admin', 'Administración', CONCAT(u.Nombre, ' ', u.Apellido)) AS Usuario FROM Prestamo p JOIN Profesor pr ON pr.Id_profesor = p.Id_profesor JOIN Usuario u ON u.DNI_usuario = p.DNI_usuario";
 
 function armarPrestamos($prestamos, $conHistoria = false) {
-    if (count($prestamos) === 0) {
-        return array();
-    }
-
+    if (!$prestamos) { return array(); }
     $ids = array_column($prestamos, 'Id_prestamo');
     $marcas = implode(',', array_fill(0, count($ids), '?'));
-
-    $detalles = filas("
-        SELECT d.*, e.Id_herramienta, h.Nombre_herramienta, COALESCE(e.Modelo, h.Nombre_herramienta) AS Nombre
-        FROM Detalle_prestamo d
-        JOIN Ejemplar_Individual e ON e.Id_ejemplar = d.Id_ejemplar
-        JOIN Herramientas h ON h.Id_herramienta = e.Id_herramienta
-        WHERE d.Id_prestamo IN ($marcas)
-        ORDER BY d.Id_detalle_prestamo", $ids);
-
-    $detallesPorPrestamo = array();
-    foreach ($detalles as $detalle) {
-        $idPrestamo = $detalle['Id_prestamo'];
-        if (!isset($detallesPorPrestamo[$idPrestamo])) {
-            $detallesPorPrestamo[$idPrestamo] = array();
-        }
-        $detallesPorPrestamo[$idPrestamo][] = $detalle;
-    }
-
-    $fechaActual = new DateTime();
-
-    foreach ($prestamos as &$prestamo) {
-        $idPrestamo = $prestamo['Id_prestamo'];
-        $detalle = array();
-        if (isset($detallesPorPrestamo[$idPrestamo])) {
-            $detalle = $detallesPorPrestamo[$idPrestamo];
-        }
-
+    $detalles = filas("SELECT d.*, COALESCE(d.Id_herramienta, e.Id_herramienta) AS Herramienta_id, h.Nombre_herramienta, e.Modelo, e.Marca, h.Es_individual FROM Detalle_prestamo d LEFT JOIN Ejemplar_Individual e ON e.Id_ejemplar = d.Id_ejemplar JOIN Herramientas h ON h.Id_herramienta = COALESCE(d.Id_herramienta, e.Id_herramienta) WHERE d.Id_prestamo IN ($marcas) ORDER BY d.Id_detalle_prestamo", $ids);
+    $porPrestamo = array();
+    foreach ($detalles as $d) { $porPrestamo[$d['Id_prestamo']][] = $d; }
+    foreach ($prestamos as &$p) {
         $items = array();
-
-        foreach ($detalle as $filaDetalle) {
-            $idEjemplar = $filaDetalle['Id_ejemplar'];
-
-            if (!isset($items[$idEjemplar])) {
-                $items[$idEjemplar] = array(
-                    'Id_ejemplar' => $filaDetalle['Id_ejemplar'],
-                    'Id_herramienta' => $filaDetalle['Id_herramienta'],
-                    'Nombre' => $filaDetalle['Nombre'],
-                    'pedidas' => 0,
-                    'devueltas' => 0,
-                    'rotas' => 0,
-                    'pendientes' => 0
-                );
-            }
-
-            $items[$idEjemplar]['pedidas'] += $filaDetalle['Cantidad_prestada'];
-
-            if ($filaDetalle['Estado_devolucion'] === 'Rota') {
-                $items[$idEjemplar]['rotas'] += $filaDetalle['Cantidad_devuelta'];
-            } else {
-                $items[$idEjemplar]['devueltas'] += $filaDetalle['Cantidad_devuelta'];
-            }
-        }
-
-        foreach ($items as &$item) {
-            $item['pendientes'] = $item['pedidas'] - $item['devueltas'] - $item['rotas'];
-        }
-        unset($item);
-
-        $totalRotas = 0;
-        foreach ($items as $item) {
-            $totalRotas += $item['rotas'];
-        }
-
-        if ($prestamo['Estado_prestamo'] === 'Finalizado') {
-            if ($totalRotas > 0) {
-                $estado = 'Finalizado con roturas';
-            } else {
-                $estado = 'Finalizado';
-            }
-        } else {
-            $fechaLimite = new DateTime($prestamo['Fecha_limite_devolucion']);
-            if ($fechaLimite < $fechaActual) {
-                $estado = 'Vencido';
-            } else {
-                $estado = 'Activo';
-            }
-        }
-
-        $prestamo['turno'] = turnoDe($prestamo['Fecha_hora_prestamo']);
-        $prestamo['estado'] = $estado;
-        $prestamo['Fecha_hora_prestamo'] = fechaIso($prestamo['Fecha_hora_prestamo']);
-        $prestamo['Fecha_limite_devolucion'] = fechaIso($prestamo['Fecha_limite_devolucion']);
-        $prestamo['items'] = array_values($items);
-
         $detalleFinal = array();
-        foreach ($detalle as $filaDetalle) {
-            $filaDetalle['Fecha_hora_devolucion'] = fechaIso($filaDetalle['Fecha_hora_devolucion']);
-            $detalleFinal[] = $filaDetalle;
-        }
-        $prestamo['detalle'] = $detalleFinal;
-    }
-    unset($prestamo);
-
-    if ($conHistoria) {
-        global $config;
-
-        foreach ($prestamos as &$prestamo) {
-            $prestamo['historia'] = filas("
-                SELECT m.Fecha_hora, m.Tipo_movimiento, m.Cantidad, m.Motivo, h.Nombre_herramienta,
-                       IF(m.DNI_usuario = ?, 'Administración', CONCAT(u.Nombre, ' ', u.Apellido)) AS Usuario
-                FROM Movimiento_stock m
-                JOIN Herramientas h ON h.Id_herramienta = m.Id_herramienta
-                LEFT JOIN Usuario u ON u.DNI_usuario = m.DNI_usuario
-                WHERE m.Motivo LIKE ?
-                ORDER BY m.Fecha_hora, m.Id_movimiento",
-                array($config['dni_admin'], '%#' . $prestamo['Id_prestamo'])
-            );
-
-            foreach ($prestamo['historia'] as &$movimiento) {
-                $movimiento['Fecha_hora'] = fechaIso($movimiento['Fecha_hora']);
+        $detalle = $porPrestamo[$p['Id_prestamo']] ?? array();
+        foreach ($detalle as $d) {
+            $clave = $d['Id_ejemplar'] ? 'e' . $d['Id_ejemplar'] : 'h' . $d['Herramienta_id'];
+            if (!isset($items[$clave])) {
+                $nombre = $d['Nombre_herramienta'];
+                if (!empty($d['Modelo'])) { $nombre .= ' - ' . $d['Modelo']; }
+                $items[$clave] = array('Id_ejemplar' => $d['Id_ejemplar'] ? (int) $d['Id_ejemplar'] : -(int) $d['Herramienta_id'], 'Id_herramienta' => $d['Herramienta_id'], 'Individual' => (bool) $d['Es_individual'], 'Nombre' => $nombre, 'pedidas' => 0, 'devueltas' => 0, 'rotas' => 0, 'pendientes' => 0);
             }
-            unset($movimiento);
+            $items[$clave]['pedidas'] += (int) $d['Cantidad_prestada'];
+            if ($d['Estado_devolucion'] === 'Rota') { $items[$clave]['rotas'] += (int) $d['Cantidad_devuelta']; }
+            else { $items[$clave]['devueltas'] += (int) $d['Cantidad_devuelta']; }
+            $d['Fecha_hora_devolucion'] = fechaIso($d['Fecha_hora_devolucion']);
+            $detalleFinal[] = $d;
         }
-        unset($prestamo);
+        foreach ($items as &$item) { $item['pendientes'] = $item['pedidas'] - $item['devueltas'] - $item['rotas']; }
+        unset($item);
+        $p['turno'] = turnoDe($p['Fecha_hora_prestamo']);
+        $p['estado'] = $p['Estado_prestamo'];
+        if ($p['Estado_prestamo'] === 'Activo' && new DateTime($p['Fecha_limite_devolucion']) < new DateTime()) { $p['estado'] = 'Vencido'; }
+        if ($p['Estado_prestamo'] === 'Finalizado') {
+            $rotas = array_sum(array_column($items, 'rotas'));
+            if ($rotas > 0) { $p['estado'] = 'Finalizado con roturas'; }
+        }
+        $p['Fecha_hora_prestamo'] = fechaIso($p['Fecha_hora_prestamo']);
+        $p['Fecha_limite_devolucion'] = fechaIso($p['Fecha_limite_devolucion']);
+        $p['items'] = array_values($items);
+        $p['detalle'] = $detalleFinal ?? array();
+        unset($detalleFinal);
+        if ($conHistoria) {
+            $p['historia'] = filas("SELECT m.Fecha_hora, m.Tipo_movimiento, m.Cantidad, m.Motivo, h.Nombre_herramienta, IF(u.Rol = 'admin', 'Administración', CONCAT(u.Nombre, ' ', u.Apellido)) AS Usuario FROM Movimiento_stock m JOIN Herramientas h ON h.Id_herramienta = m.Id_herramienta LEFT JOIN Usuario u ON u.DNI_usuario = m.DNI_usuario WHERE m.Motivo LIKE ? ORDER BY m.Fecha_hora, m.Id_movimiento", array('%#' . $p['Id_prestamo']));
+            foreach ($p['historia'] as &$m) { $m['Fecha_hora'] = fechaIso($m['Fecha_hora']); }
+            unset($m);
+        }
     }
-
+    unset($p);
     return $prestamos;
 }
 
 function listarPrestamos($filtros) {
-    global $config;
-
-    $condiciones = array();
-    $parametros = array($config['dni_admin']);
-
-    if (!empty($filtros['abiertos'])) {
-        $condiciones[] = "p.Estado_prestamo = 'Activo'";
-    }
-    if (!empty($filtros['profesor'])) {
-        $condiciones[] = 'p.Id_profesor = ?';
-        $parametros[] = (int) $filtros['profesor'];
-    }
-    if (!empty($filtros['desde'])) {
-        $condiciones[] = 'p.Fecha_hora_prestamo >= ?';
-        $parametros[] = $filtros['desde'] . ' 00:00:00';
-    }
-    if (!empty($filtros['hasta'])) {
-        $condiciones[] = 'p.Fecha_hora_prestamo <= ?';
-        $parametros[] = $filtros['hasta'] . ' 23:59:59';
-    }
-
-    $where = '';
-    if (count($condiciones) > 0) {
-        $where = ' WHERE ' . implode(' AND ', $condiciones);
-    }
-
-    $sql = SQL_PRESTAMOS . $where . ' ORDER BY p.Id_prestamo DESC';
-    $lista = armarPrestamos(filas($sql, $parametros));
-    $listaFiltrada = array();
-
-    // Algunos filtros usan datos que se calculan después de consultar la base.
-    foreach ($lista as $prestamo) {
-        if (!empty($filtros['estado']) && $prestamo['estado'] !== $filtros['estado']) {
-            continue;
-        }
-        if (!empty($filtros['turno']) && $prestamo['turno'] !== $filtros['turno']) {
-            continue;
-        }
-
+    $condiciones = array(); $parametros = array();
+    if (!empty($filtros['abiertos'])) { $condiciones[] = "p.Estado_prestamo = 'Activo'"; }
+    if (!empty($filtros['profesor'])) { $condiciones[] = 'p.Id_profesor = ?'; $parametros[] = (int) $filtros['profesor']; }
+    if (!empty($filtros['desde'])) { $condiciones[] = 'p.Fecha_hora_prestamo >= ?'; $parametros[] = $filtros['desde'] . ' 00:00:00'; }
+    if (!empty($filtros['hasta'])) { $condiciones[] = 'p.Fecha_hora_prestamo <= ?'; $parametros[] = $filtros['hasta'] . ' 23:59:59'; }
+    $where = $condiciones ? ' WHERE ' . implode(' AND ', $condiciones) : '';
+    $lista = armarPrestamos(filas(SQL_PRESTAMOS . $where . ' ORDER BY p.Id_prestamo DESC', $parametros));
+    $salida = array();
+    foreach ($lista as $p) {
+        if (!empty($filtros['estado']) && $p['estado'] !== $filtros['estado']) { continue; }
+        if (!empty($filtros['turno']) && $p['turno'] !== $filtros['turno']) { continue; }
         if (!empty($filtros['texto'])) {
-            $nombres = array_column($prestamo['items'], 'Nombre');
-            $datosBusqueda = array(
-                $prestamo['Profesor'],
-                '#' . $prestamo['Id_prestamo'],
-                $prestamo['Usuario']
-            );
-            $datosBusqueda = array_merge($datosBusqueda, $nombres);
-            $contenido = minusculas(implode(' ', $datosBusqueda));
-
-            if (strpos($contenido, minusculas($filtros['texto'])) === false) {
-                continue;
-            }
+            $texto = minusculas($p['Profesor'] . ' ' . $p['Usuario'] . ' ' . implode(' ', array_column($p['items'], 'Nombre')));
+            if (strpos($texto, minusculas($filtros['texto'])) === false) { continue; }
         }
-
-        $listaFiltrada[] = $prestamo;
+        $salida[] = $p;
     }
-
-    return paginar($listaFiltrada, $filtros);
+    return paginar($salida, $filtros);
 }
 
 function paginar($lista, $filtros) {
-    $limite = 50;
-    if (isset($filtros['limite'])) {
-        $limite = (int) $filtros['limite'];
-    }
-
-    if ($limite < 1) {
-        $limite = 50;
-    }
-
-    if (!empty($filtros['todos'])) {
-        $filasPagina = $lista;
-    } else {
-        $filasPagina = array_slice($lista, 0, $limite);
-    }
-
+    $limite = isset($filtros['limite']) ? max(1, (int) $filtros['limite']) : 50;
+    $filasPagina = !empty($filtros['todos']) ? $lista : array_slice($lista, 0, $limite);
     return array('filas' => $filasPagina, 'total' => count($lista));
 }
 
 function obtenerPrestamo($id) {
-    global $config;
-
-    $sql = SQL_PRESTAMOS . ' WHERE p.Id_prestamo = ?';
-    $prestamos = filas($sql, array($config['dni_admin'], $id));
-    $prestamos = armarPrestamos($prestamos, true);
-
-    if (count($prestamos) === 0) {
-        falla('No se encontró el préstamo.', 404);
-    }
-
+    $prestamos = armarPrestamos(filas(SQL_PRESTAMOS . ' WHERE p.Id_prestamo = ?', array($id)), true);
+    if (!$prestamos) { falla('No se encontró el préstamo.', 404); }
     return $prestamos[0];
 }
 
 function buscarPrestamoAbierto($id) {
-    $prestamo = fila('SELECT * FROM Prestamo WHERE Id_prestamo = ? FOR UPDATE', array($id));
-
-    if ($prestamo === null) {
-        falla('No se encontró el préstamo.', 404);
-    }
-    if ($prestamo['Estado_prestamo'] !== 'Activo') { falla('Este préstamo ya está finalizado.'); }
-
-    return $prestamo;
+    $p = fila('SELECT * FROM Prestamo WHERE Id_prestamo = ? FOR UPDATE', array($id));
+    if (!$p) { falla('No se encontró el préstamo.', 404); }
+    if ($p['Estado_prestamo'] !== 'Activo') { falla('Este préstamo ya está finalizado.'); }
+    return $p;
 }
 
-function revisarEjemplar($idEjemplar, $cantidad) {
-    if (!esCantidad($cantidad)) {
-        falla('Ingresá cantidades válidas.');
+function revisarItem($item) {
+    $cantidad = $item['cantidad'] ?? null;
+    if (!esCantidad($cantidad)) { falla('Ingresá cantidades válidas.'); }
+    if (!empty($item['Id_ejemplar']) && (int) $item['Id_ejemplar'] > 0) {
+        $e = fila('SELECT * FROM Ejemplar_Individual WHERE Id_ejemplar = ? FOR UPDATE', array((int) $item['Id_ejemplar']));
+        if (!$e) { falla('No se encontró el equipo.'); }
+        $h = buscarHerramienta($e['Id_herramienta']);
+        if (!esIndividual($h) || $cantidad !== 1 || $e['Estado_actual'] !== 'Disponible') { falla('El equipo no está disponible para préstamo.'); }
+        return array('Id_ejemplar' => (int) $e['Id_ejemplar'], 'Id_herramienta' => (int) $h['Id_herramienta'], 'cantidad' => 1, 'Nombre' => $e['Modelo']);
     }
-
-    $ejemplar = fila('SELECT * FROM Ejemplar_Individual WHERE Id_ejemplar = ? FOR UPDATE', array($idEjemplar));
-    if ($ejemplar === null) {
-        falla('Una de las herramientas ya no existe.');
-    }
-
-    $herramienta = buscarHerramienta($ejemplar['Id_herramienta']);
-    $nombre = $ejemplar['Modelo'];
-    if ($nombre === null || $nombre === '') {
-        $nombre = $herramienta['Nombre_herramienta'];
-    }
-
-    if (esIndividual($herramienta['Categoria'])) {
-        if ($cantidad !== 1) {
-            falla($nombre . ' se presta de a una unidad.');
-        }
-        if ($ejemplar['Estado_actual'] !== 'Disponible') {
-            falla($nombre . ' no está disponible.');
-        }
-    } else {
-        if ($cantidad > $herramienta['Cantidad_disponible']) {
-            falla('Solo hay ' . $herramienta['Cantidad_disponible'] . ' disponibles de ' . $herramienta['Nombre_herramienta'] . '.');
-        }
-    }
-
-    return array('ejemplar' => $ejemplar, 'herramienta' => $herramienta);
+    $id = (int) ($item['Id_herramienta'] ?? 0);
+    if ($id < 1 && !empty($item['Id_ejemplar']) && (int) $item['Id_ejemplar'] < 0) { $id = abs((int) $item['Id_ejemplar']); }
+    $h = buscarHerramienta($id);
+    if (esIndividual($h)) { falla('Seleccioná el ejemplar individual.'); }
+    if ($cantidad > (int) $h['Cantidad_disponible']) { falla('No hay suficiente stock disponible de ' . $h['Nombre_herramienta'] . '.'); }
+    return array('Id_ejemplar' => null, 'Id_herramienta' => $id, 'cantidad' => $cantidad, 'Nombre' => $h['Nombre_herramienta']);
 }
 
-function retirarDelStock($usuario, $revision, $cantidad, $motivo) {
-    $ejemplar = $revision['ejemplar'];
-    $herramienta = $revision['herramienta'];
-
-    consultar(
-        'UPDATE Herramientas SET Cantidad_disponible = Cantidad_disponible - ? WHERE Id_herramienta = ?',
-        array($cantidad, $herramienta['Id_herramienta'])
-    );
-
-    if (esIndividual($herramienta['Categoria'])) {
-        consultar("UPDATE Ejemplar_Individual SET Estado_actual = 'Prestada' WHERE Id_ejemplar = ?", array($ejemplar['Id_ejemplar']));
-    }
-
-    registrarMovimiento($usuario, $herramienta['Id_herramienta'], 'Egreso', $cantidad, $motivo);
-}
-
-function agruparItems($items) {
-    if (!is_array($items) || count($items) === 0) {
-        falla('Agregá al menos una herramienta.');
-    }
-
-    $pedidas = array();
-
-    foreach ($items as $item) {
-        $idEjemplar = 0;
-        $cantidad = 0;
-
-        if (isset($item['Id_ejemplar'])) {
-            $idEjemplar = (int) $item['Id_ejemplar'];
-        }
-        if (isset($item['cantidad'])) {
-            $cantidad = $item['cantidad'];
-        }
-
-        if (!isset($pedidas[$idEjemplar])) {
-            $pedidas[$idEjemplar] = 0;
-        }
-        $pedidas[$idEjemplar] += $cantidad;
-    }
-
-    return $pedidas;
+function retirarItem($usuario, $revision, $idPrestamo) {
+    consultar('UPDATE Herramientas SET Cantidad_disponible = Cantidad_disponible - ? WHERE Id_herramienta = ?', array($revision['cantidad'], $revision['Id_herramienta']));
+    if ($revision['Id_ejemplar']) { consultar("UPDATE Ejemplar_Individual SET Estado_actual = 'Prestada' WHERE Id_ejemplar = ?", array($revision['Id_ejemplar'])); }
+    registrarMovimiento($usuario, $revision['Id_herramienta'], 'Egreso', $revision['cantidad'], 'Préstamo #' . $idPrestamo);
 }
 
 function buscarOCrearProfesor($texto) {
-    if (vacio($texto)) {
-        falla('Completá el profesor responsable.');
-    }
-
+    if (vacio($texto)) { falla('Completá el profesor responsable.'); }
     $partes = explode(',', $texto, 2);
-    if (count($partes) < 2) {
-        falla('Escribí el profesor como "Apellido, Nombre".');
-    }
-
-    $apellido = trim($partes[0]);
-    $nombre = trim($partes[1]);
-
-    if ($apellido === '' || $nombre === '') {
-        falla('Escribí el profesor como "Apellido, Nombre".');
-    }
-
-    $profesor = fila(
-        'SELECT Id_profesor FROM Profesor WHERE Apellido = ? AND Nombre = ?',
-        array($apellido, $nombre)
-    );
-
-    if ($profesor !== null) {
-        return (int) $profesor['Id_profesor'];
-    }
-
+    if (count($partes) !== 2 || trim($partes[0]) === '' || trim($partes[1]) === '') { falla('Escribí Apellido, Nombre.'); }
+    $apellido = trim($partes[0]); $nombre = trim($partes[1]);
+    $p = fila('SELECT Id_profesor FROM Profesor WHERE Apellido = ? AND Nombre = ?', array($apellido, $nombre));
+    if ($p) { return (int) $p['Id_profesor']; }
     $id = nuevoId('Profesor', 'Id_profesor');
-    consultar(
-        'INSERT INTO Profesor (Id_profesor, Apellido, Nombre) VALUES (?, ?, ?)',
-        array($id, $apellido, $nombre)
-    );
-
+    consultar('INSERT INTO Profesor (Id_profesor, Apellido, Nombre) VALUES (?, ?, ?)', array($id, $apellido, $nombre));
     return $id;
 }
 
 function crearPrestamo($usuario, $datos) {
     global $pdo;
-
-    $items = null;
-    if (isset($datos['items'])) {
-        $items = $datos['items'];
-    }
-    $pedidas = agruparItems($items);
-
-    $textoProfesor = '';
-    if (isset($datos['profesor'])) {
-        $textoProfesor = $datos['profesor'];
-    }
-
+    if (empty($datos['items']) || !is_array($datos['items'])) { falla('Agregá herramientas al préstamo.'); }
     $pdo->beginTransaction();
     try {
-        $idProfesor = buscarOCrearProfesor($textoProfesor);
+        $idProfesor = buscarOCrearProfesor($datos['profesor'] ?? '');
         $revisiones = array();
-
-        foreach ($pedidas as $idEjemplar => $cantidad) {
-            $revisiones[$idEjemplar] = revisarEjemplar($idEjemplar, $cantidad);
+        foreach ($datos['items'] as $item) { $revisiones[] = revisarItem($item); }
+        $id = nuevoId('Prestamo', 'Id_prestamo'); $fecha = ahora();
+        consultar("INSERT INTO Prestamo (Id_prestamo, DNI_usuario, Id_profesor, Fecha_limite_devolucion, Fecha_hora_prestamo, Estado_prestamo) VALUES (?, ?, ?, ?, ?, 'Activo')", array($id, $usuario['DNI_usuario'], $idProfesor, limiteDe($fecha), $fecha));
+        foreach ($revisiones as $r) {
+            consultar("INSERT INTO Detalle_prestamo (Id_detalle_prestamo, Id_prestamo, Id_ejemplar, Id_herramienta, Observaciones, Cantidad_devuelta, Estado_devolucion, Fecha_hora_devolucion, Cantidad_prestada) VALUES (?, ?, ?, ?, NULL, 0, 'Pendiente', NULL, ?)", array(nuevoId('Detalle_prestamo', 'Id_detalle_prestamo'), $id, $r['Id_ejemplar'], $r['Id_ejemplar'] ? null : $r['Id_herramienta'], $r['cantidad']));
+            retirarItem($usuario, $r, $id);
         }
-
-        $idPrestamo = nuevoId('Prestamo', 'Id_prestamo');
-        $retiro = ahora();
-
-        consultar(
-            "INSERT INTO Prestamo (Id_prestamo, DNI_usuario, Id_profesor, Fecha_limite_devolucion, Fecha_hora_prestamo, Estado_prestamo) VALUES (?, ?, ?, ?, ?, 'Activo')",
-            array($idPrestamo, $usuario['DNI_usuario'], $idProfesor, limiteDe($retiro), $retiro)
-        );
-
-        foreach ($pedidas as $idEjemplar => $cantidad) {
-            consultar(
-                "INSERT INTO Detalle_prestamo (Id_detalle_prestamo, Id_prestamo, Id_ejemplar, Observaciones, Cantidad_devuelta, Estado_devolucion, Fecha_hora_devolucion, Cantidad_prestada) VALUES (?, ?, ?, NULL, 0, 'Pendiente', NULL, ?)",
-                array(nuevoId('Detalle_prestamo', 'Id_detalle_prestamo'), $idPrestamo, $idEjemplar, $cantidad)
-            );
-
-            retirarDelStock($usuario, $revisiones[$idEjemplar], $cantidad, 'Préstamo #' . $idPrestamo);
-        }
-
         $pdo->commit();
-        return array('Id_prestamo' => $idPrestamo);
-    } catch (Throwable $error) {
-        $pdo->rollBack();
-        throw $error;
-    }
+        return array('Id_prestamo' => $id);
+    } catch (Throwable $error) { $pdo->rollBack(); throw $error; }
 }
 
 function agregarAlPrestamo($usuario, $id, $datos) {
     global $pdo;
-
-    $idEjemplar = 0;
-    $cantidad = null;
-    if (isset($datos['Id_ejemplar'])) {
-        $idEjemplar = (int) $datos['Id_ejemplar'];
-    }
-    if (isset($datos['cantidad'])) {
-        $cantidad = $datos['cantidad'];
-    }
-
     $pdo->beginTransaction();
     try {
         buscarPrestamoAbierto($id);
-        $revision = revisarEjemplar($idEjemplar, $cantidad);
-
-        $pendiente = fila(
-            "SELECT Id_detalle_prestamo FROM Detalle_prestamo WHERE Id_prestamo = ? AND Id_ejemplar = ? AND Estado_devolucion <> 'Rota' AND Cantidad_devuelta < Cantidad_prestada LIMIT 1",
-            array($id, $idEjemplar)
-        );
-
-        if ($pendiente !== null) {
-            consultar(
-                'UPDATE Detalle_prestamo SET Cantidad_prestada = Cantidad_prestada + ? WHERE Id_detalle_prestamo = ?',
-                array($cantidad, $pendiente['Id_detalle_prestamo'])
-            );
-        } else {
-            consultar(
-                "INSERT INTO Detalle_prestamo (Id_detalle_prestamo, Id_prestamo, Id_ejemplar, Observaciones, Cantidad_devuelta, Estado_devolucion, Fecha_hora_devolucion, Cantidad_prestada) VALUES (?, ?, ?, NULL, 0, 'Pendiente', NULL, ?)",
-                array(nuevoId('Detalle_prestamo', 'Id_detalle_prestamo'), $id, $idEjemplar, $cantidad)
-            );
-        }
-
-        retirarDelStock($usuario, $revision, $cantidad, 'Se agregó al préstamo #' . $id);
+        $r = revisarItem($datos);
+        consultar("INSERT INTO Detalle_prestamo (Id_detalle_prestamo, Id_prestamo, Id_ejemplar, Id_herramienta, Observaciones, Cantidad_devuelta, Estado_devolucion, Fecha_hora_devolucion, Cantidad_prestada) VALUES (?, ?, ?, ?, NULL, 0, 'Pendiente', NULL, ?)", array(nuevoId('Detalle_prestamo', 'Id_detalle_prestamo'), $id, $r['Id_ejemplar'], $r['Id_ejemplar'] ? null : $r['Id_herramienta'], $r['cantidad']));
+        retirarItem($usuario, $r, $id);
         $pdo->commit();
-    } catch (Throwable $error) {
-        $pdo->rollBack();
-        throw $error;
-    }
+    } catch (Throwable $error) { $pdo->rollBack(); throw $error; }
 }
 
 function registrarDevolucion($usuario, $id, $datos) {
     global $pdo;
-
-    $lineas = array();
-    if (isset($datos['lineas']) && is_array($datos['lineas'])) {
-        $lineas = $datos['lineas'];
-    }
-
+    $lineas = $datos['lineas'] ?? array();
+    if (!is_array($lineas) || !$lineas) { falla('Indicá qué herramientas vuelven.'); }
     $pdo->beginTransaction();
     try {
         buscarPrestamoAbierto($id);
-        $huboDevolucion = false;
-
+        $hubo = false;
         foreach ($lineas as $linea) {
-            $bien = 0;
-            $rotas = 0;
-            if (isset($linea['bien'])) {
-                $bien = (int) $linea['bien'];
-            }
-            if (isset($linea['rotas'])) {
-                $rotas = (int) $linea['rotas'];
-            }
-
-            if ($bien === 0 && $rotas === 0) {
-                continue;
-            }
-            if ($bien < 0 || $rotas < 0) {
-                falla('Las cantidades no pueden ser negativas.');
-            }
-
-            $idEjemplar = (int) $linea['Id_ejemplar'];
-            $detalle = fila(
-                "SELECT d.*, e.Id_herramienta, e.Modelo, h.Nombre_herramienta, h.Categoria
-                 FROM Detalle_prestamo d
-                 JOIN Ejemplar_Individual e ON e.Id_ejemplar = d.Id_ejemplar
-                 JOIN Herramientas h ON h.Id_herramienta = e.Id_herramienta
-                 WHERE d.Id_prestamo = ? AND d.Id_ejemplar = ? AND d.Estado_devolucion <> 'Rota' AND d.Cantidad_devuelta < d.Cantidad_prestada
-                 LIMIT 1 FOR UPDATE",
-                array($id, $idEjemplar)
-            );
-
-            if ($detalle === null) {
-                falla('Esa herramienta no tiene nada pendiente en el préstamo.');
-            }
-
-            $faltan = $detalle['Cantidad_prestada'] - $detalle['Cantidad_devuelta'];
-            $nombre = $detalle['Modelo'];
-            if ($nombre === null || $nombre === '') {
-                $nombre = $detalle['Nombre_herramienta'];
-            }
-
-            if ($bien + $rotas > $faltan) {
-                falla('De ' . $nombre . ' solo faltan ' . $faltan . '.');
-            }
-
-            $individual = esIndividual($detalle['Categoria']);
-            $devueltas = $detalle['Cantidad_devuelta'] + $bien;
-            $prestadas = $detalle['Cantidad_prestada'] - $rotas;
-            $huboDevolucion = true;
-
-            if ($bien > 0) {
-                consultar(
-                    'UPDATE Herramientas SET Cantidad_disponible = Cantidad_disponible + ? WHERE Id_herramienta = ?',
-                    array($bien, $detalle['Id_herramienta'])
-                );
-
-                if ($individual) {
-                    consultar("UPDATE Ejemplar_Individual SET Estado_actual = 'Disponible' WHERE Id_ejemplar = ?", array($idEjemplar));
-                }
-
-                registrarMovimiento($usuario, $detalle['Id_herramienta'], 'Ingreso', $bien, 'Devolución #' . $id);
-            }
-
-            if ($rotas > 0) {
-                consultar(
-                    "INSERT INTO Detalle_prestamo (Id_detalle_prestamo, Id_prestamo, Id_ejemplar, Observaciones, Cantidad_devuelta, Estado_devolucion, Fecha_hora_devolucion, Cantidad_prestada) VALUES (?, ?, ?, 'Devuelta rota', ?, 'Rota', ?, ?)",
-                    array(nuevoId('Detalle_prestamo', 'Id_detalle_prestamo'), $id, $idEjemplar, $rotas, ahora(), $rotas)
-                );
-
-                if ($individual) {
-                    consultar("UPDATE Ejemplar_Individual SET Estado_actual = 'En reparacion' WHERE Id_ejemplar = ?", array($idEjemplar));
-                }
-
-                registrarMovimiento($usuario, $detalle['Id_herramienta'], 'Ajuste', $rotas, 'Devuelta rota #' . $id);
-            }
-
-            if ($prestadas === 0) {
-                consultar('DELETE FROM Detalle_prestamo WHERE Id_detalle_prestamo = ?', array($detalle['Id_detalle_prestamo']));
+            $bien = (int) ($linea['bien'] ?? 0); $rotas = (int) ($linea['rotas'] ?? 0);
+            if ($bien === 0 && $rotas === 0) { continue; }
+            if ($bien < 0 || $rotas < 0) { falla('Las cantidades no pueden ser negativas.'); }
+            $idEjemplar = !empty($linea['Id_ejemplar']) && (int) $linea['Id_ejemplar'] > 0 ? (int) $linea['Id_ejemplar'] : null;
+            $idHerramienta = !empty($linea['Id_herramienta']) ? (int) $linea['Id_herramienta'] : 0;
+            if (!$idEjemplar && !$idHerramienta && !empty($linea['Id_ejemplar']) && (int) $linea['Id_ejemplar'] < 0) { $idHerramienta = abs((int) $linea['Id_ejemplar']); }
+            if ($idEjemplar) {
+                $d = fila("SELECT d.*, e.Id_herramienta, e.Modelo, h.Nombre_herramienta, h.Es_individual FROM Detalle_prestamo d JOIN Ejemplar_Individual e ON e.Id_ejemplar = d.Id_ejemplar JOIN Herramientas h ON h.Id_herramienta = e.Id_herramienta WHERE d.Id_prestamo = ? AND d.Id_ejemplar = ? AND d.Estado_devolucion <> 'Rota' AND d.Cantidad_devuelta < d.Cantidad_prestada LIMIT 1 FOR UPDATE", array($id, $idEjemplar));
             } else {
-                if ($devueltas >= $prestadas) {
-                    $estado = 'Completa';
-                } elseif ($devueltas > 0) {
-                    $estado = 'Parcial';
-                } else {
-                    $estado = 'Pendiente';
-                }
-
-                $fechaDevolucion = $detalle['Fecha_hora_devolucion'];
-                if ($bien > 0) {
-                    $fechaDevolucion = ahora();
-                }
-
-                consultar(
-                    'UPDATE Detalle_prestamo SET Cantidad_prestada = ?, Cantidad_devuelta = ?, Estado_devolucion = ?, Fecha_hora_devolucion = ? WHERE Id_detalle_prestamo = ?',
-                    array($prestadas, $devueltas, $estado, $fechaDevolucion, $detalle['Id_detalle_prestamo'])
-                );
+                $d = fila("SELECT d.*, d.Id_herramienta, h.Nombre_herramienta, h.Es_individual FROM Detalle_prestamo d JOIN Herramientas h ON h.Id_herramienta = d.Id_herramienta WHERE d.Id_prestamo = ? AND d.Id_herramienta = ? AND d.Estado_devolucion <> 'Rota' AND d.Cantidad_devuelta < d.Cantidad_prestada LIMIT 1 FOR UPDATE", array($id, $idHerramienta));
             }
+            if (!$d) { falla('No hay unidades pendientes para devolver.'); }
+            $faltan = (int) $d['Cantidad_prestada'] - (int) $d['Cantidad_devuelta'];
+            if ($bien + $rotas > $faltan) { falla('La devolución supera las unidades pendientes.'); }
+            $hubo = true;
+            if ($bien > 0) {
+                consultar('UPDATE Herramientas SET Cantidad_disponible = Cantidad_disponible + ? WHERE Id_herramienta = ?', array($bien, $d['Id_herramienta']));
+                if ($idEjemplar) { consultar("UPDATE Ejemplar_Individual SET Estado_actual = 'Disponible' WHERE Id_ejemplar = ?", array($idEjemplar)); }
+                registrarMovimiento($usuario, $d['Id_herramienta'], 'Ingreso', $bien, 'Devolución #' . $id);
+            }
+            if ($rotas > 0) {
+                if ($idEjemplar) {
+                    consultar("UPDATE Ejemplar_Individual SET Estado_actual = 'En reparacion' WHERE Id_ejemplar = ?", array($idEjemplar));
+                } else {
+                    consultar('UPDATE Herramientas SET Cantidad_total = Cantidad_total - ? WHERE Id_herramienta = ?', array($rotas, $d['Id_herramienta']));
+                }
+                consultar("INSERT INTO Detalle_prestamo (Id_detalle_prestamo, Id_prestamo, Id_ejemplar, Id_herramienta, Observaciones, Cantidad_devuelta, Estado_devolucion, Fecha_hora_devolucion, Cantidad_prestada) VALUES (?, ?, ?, ?, 'Devuelta rota', ?, 'Rota', ?, ?)", array(nuevoId('Detalle_prestamo', 'Id_detalle_prestamo'), $id, $idEjemplar, $idEjemplar ? null : $d['Id_herramienta'], $rotas, ahora(), $rotas));
+                registrarMovimiento($usuario, $d['Id_herramienta'], 'Ajuste', $rotas, 'Devuelta rota #' . $id);
+            }
+            $nuevaPrestada = (int) $d['Cantidad_prestada'] - $rotas;
+            $nuevaDevuelta = (int) $d['Cantidad_devuelta'] + $bien;
+            $estado = 'Pendiente';
+            if ($nuevaDevuelta > 0 && $nuevaDevuelta < $nuevaPrestada) { $estado = 'Parcial'; }
+            if ($nuevaDevuelta >= $nuevaPrestada) { $estado = 'Completa'; }
+            consultar('UPDATE Detalle_prestamo SET Cantidad_prestada = ?, Cantidad_devuelta = ?, Estado_devolucion = ?, Fecha_hora_devolucion = ? WHERE Id_detalle_prestamo = ?', array($nuevaPrestada, $nuevaDevuelta, $estado, $bien > 0 ? ahora() : $d['Fecha_hora_devolucion'], $d['Id_detalle_prestamo']));
         }
-
-        if (!$huboDevolucion) {
-            falla('Indicá cuántas herramientas vuelven.');
-        }
-
-        $resultado = fila(
-            'SELECT COALESCE(SUM(Cantidad_prestada - Cantidad_devuelta), 0) AS n FROM Detalle_prestamo WHERE Id_prestamo = ?',
-            array($id)
-        );
-        $cantidadPendiente = (int) $resultado['n'];
-
-        if ($cantidadPendiente === 0) {
-            consultar("UPDATE Prestamo SET Estado_prestamo = 'Finalizado' WHERE Id_prestamo = ?", array($id));
-        }
-
+        if (!$hubo) { falla('Indicá cuántas herramientas vuelven.'); }
+        $pendiente = fila('SELECT COALESCE(SUM(Cantidad_prestada - Cantidad_devuelta), 0) AS n FROM Detalle_prestamo WHERE Id_prestamo = ? AND Estado_devolucion <> \'Rota\'', array($id));
+        if ((int) $pendiente['n'] === 0) { consultar("UPDATE Prestamo SET Estado_prestamo = 'Finalizado' WHERE Id_prestamo = ?", array($id)); }
         $pdo->commit();
-    } catch (Throwable $error) {
-        $pdo->rollBack();
-        throw $error;
-    }
+    } catch (Throwable $error) { $pdo->rollBack(); throw $error; }
 }

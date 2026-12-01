@@ -1,9 +1,6 @@
-//panel del pañol: Historial y arranque
 
 "use strict";
 
-//Historial
-// pestañas: préstamos (una línea cada uno) y movimientos de stock
 
 const VistaHistorial = (() => {
   const POR_PAGINA = 50;
@@ -187,11 +184,9 @@ const VistaHistorial = (() => {
     "historial-limpiar": () => { limite = POR_PAGINA; mostrar(); }
   });
 
-  // al cambiar algo en la ventana se vuelve a pedir la lista
   return { mostrar, refrescar: filtrar };
 })();
 
-//Arranque
 
 const PANTALLAS = {
   prestamos: VistaPrestamos,
@@ -225,7 +220,6 @@ async function mostrarSeccion(nombre) {
   }
 }
 
-//redibuja la pantalla de atrás
 async function refrescarPantalla() {
   const pantalla = PANTALLAS[pantallaActual];
   if (pantalla.refrescar) {
@@ -249,7 +243,7 @@ async function actualizarAvisos() {
 }
 
 async function cerrarSesion() {
-  try { await Api.cerrarSesion(); } catch (error) { /* igual se vuelve al login */ }
+  try { await Api.cerrarSesion(); } catch (error) { }
   window.location.href = "index.html";
 }
 
@@ -268,7 +262,6 @@ async function arrancar() {
     CONFIG.turnos = config.turnos;
     CONFIG.estadosEjemplar = config.estados_ejemplar;
   } catch (error) {
-    // sin sesión, pedir() ya manda al login
     $("contenido").textContent = error.message;
     return;
   }

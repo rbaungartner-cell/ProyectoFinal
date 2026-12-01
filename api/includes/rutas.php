@@ -1,5 +1,4 @@
 <?php
-// Resumen del panel y lista de direcciones de la API.
 
 function resumen() {
     $abiertos = (int) fila("SELECT COUNT(*) AS n FROM Prestamo WHERE Estado_prestamo = 'Activo'")['n'];
@@ -27,6 +26,7 @@ function listaDeRutas() {
         array('POST', '/herramientas', 'Agregar herramienta'),
         array('POST', '/herramientas/{id}/reposicion', 'Reponer {Cantidad}'),
         array('POST', '/herramientas/{id}/reparacion', 'Enviar a reparación {Cantidad}'),
+        array('POST', '/herramientas/{id}/reparacion-devolucion', 'Registrar regreso de reparación {Cantidad}'),
         array('POST', '/herramientas/{id}/baja', 'Dar de baja {Cantidad}'),
         array('DELETE', '/herramientas/{id}', 'Eliminar (si nunca se prestó)'),
         array('GET', '/ejemplares', 'Tabla Ejemplar_Individual'),

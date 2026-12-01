@@ -1,12 +1,9 @@
-//panel del pañol: Préstamos
 
 "use strict";
 
-//Ventana de un préstamo (se abre desde Préstamos e Historial)
-// modos: ver, devolver y editar
 
 const VentanaPrestamo = (() => {
-  let abierta = null; // { id, modo }
+  let abierta = null;
 
   async function abrir(id, modo) {
     if (modo === undefined) {
@@ -27,7 +24,6 @@ const VentanaPrestamo = (() => {
     await dibujar();
   }
 
-  //actualiza también la pantalla de atrás
   async function despuesDeCambiar() {
     await dibujar();
     await refrescarPantalla();
@@ -151,13 +147,12 @@ const VentanaPrestamo = (() => {
       ${boton("Editar", "modo-editar", { clase: "btn secundario" })}`;
   }
 
-  //lee los campos de la tabla de devolución
   function leerDevolucion() {
     const lineas = {};
 
     document.querySelectorAll("[data-devolucion]").forEach((campo) => {
       const id = campo.dataset.ejemplar;
-      lineas[id] = lineas[id] || { Id_ejemplar: Number(id), bien: 0, rotas: 0 };
+      lineas[id] = lineas[id] || (Number(id) < 0 ? { Id_herramienta: Math.abs(Number(id)), bien: 0, rotas: 0 } : { Id_ejemplar: Number(id), bien: 0, rotas: 0 });
       lineas[id][campo.dataset.devolucion] = parseInt(campo.value, 10) || 0;
     });
 
@@ -173,7 +168,6 @@ const VentanaPrestamo = (() => {
     "modo-devolver": () => cambiarModo("devolver"),
     "modo-editar": () => cambiarModo("editar"),
 
-    //los equipos individuales van de a uno
     "ajustar-cantidad-extra": () => {
       const elegido = $("ejemplarExtra").selectedOptions[0];
       if (elegido && elegido.dataset.individual === "si") {
@@ -182,13 +176,17 @@ const VentanaPrestamo = (() => {
     },
 
     "devolver-todo": () => {
-      document.querySelectorAll('[data-devolucion="bien"]').forEach((c) => { c.value = c.dataset.max; });
+      document.querySelectorAll('[data-devolucion="bien"]').forEach((campo) => {
+        const rota = document.querySelector('[data-devolucion="rotas"][data-ejemplar="' + campo.dataset.ejemplar + '"]');
+        const cantidadRota = rota ? (parseInt(rota.value, 10) || 0) : 0;
+        campo.value = Math.max(0, Number(campo.dataset.max) - cantidadRota);
+      });
     },
 
     "confirmar-devolucion": () => conAviso(async () => {
       await Api.prestamos.registrarDevolucion(abierta.id, leerDevolucion());
-      abierta.modo = "ver";
-      await despuesDeCambiar();
+      cerrar();
+      await refrescarPantalla();
     }, "mensajeVentana"),
 
     "agregar-al-pedido": () => conAviso(async () => {
@@ -197,14 +195,12 @@ const VentanaPrestamo = (() => {
     }, "mensajeVentana")
   });
 
-  //click en el fondo cierra la ventana
   document.addEventListener("click", (e) => { if (e.target.id === "capaVentana") cerrar(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && abierta) cerrar(); });
 
   return { abrir, cerrar };
 })();
 
-//texto de un equipo para las listas: { valor, texto }
 function textoDeEjemplar(e) {
   let texto = e.Nombre;
   if (!e.Individual) {
@@ -213,12 +209,10 @@ function textoDeEjemplar(e) {
   return { valor: e.Id_ejemplar, texto: texto };
 }
 
-//Pantalla Préstamos
-//el retiro y el límite los pone el servidor
 
 const VistaPrestamos = (() => {
   let ejemplares = [];
-  let carrito = []; // [{ Id_ejemplar, cantidad }]
+  let carrito = [];
 
   async function mostrar() {
     const profesores = await Api.profesores();
@@ -262,7 +256,6 @@ const VistaPrestamos = (() => {
     await refrescar();
   }
 
-  //actualiza números, lista y stock del selector
   async function refrescar() {
     if (!$("listaPrestamos")) return;
 
@@ -276,7 +269,6 @@ const VistaPrestamos = (() => {
       ${dato("Vencidos", resumen.vencidos, resumen.vencidos > 0)}
       ${dato("Para reponer", resumen.paraReponer, resumen.paraReponer > 0)}`;
 
-    //vencidos primero
     const ordenados = abiertos.filas.sort(function (a, b) {
       if (a.estado === "Vencido" && b.estado !== "Vencido") {
         return -1;
@@ -393,7 +385,6 @@ const VistaPrestamos = (() => {
     "agregar-al-carrito": agregarAlCarrito,
     "quitar-del-carrito": (datos) => { carrito.splice(Number(datos.posicion), 1); dibujarCarrito(); },
     "confirmar-prestamo": confirmar,
-    // los equipos individuales van de a uno
     "ajustar-cantidad": () => {
       const ejemplar = buscarEjemplar($("herramienta").value);
       if (ejemplar && ejemplar.Individual) {
