@@ -22,6 +22,7 @@ CREATE TABLE Herramientas (
     Cantidad_disponible INT,
     Cantidad_total INT,
     Stock_minimo INT,
+    Es_individual BOOLEAN NOT NULL DEFAULT FALSE,
     FOREIGN KEY (Id_ubicacion) REFERENCES Ubicacion(Id_ubicacion)
 );
 
@@ -36,7 +37,9 @@ CREATE TABLE Usuario (
     Apellido VARCHAR(50) NOT NULL,
     Nombre VARCHAR(50) NOT NULL,
     Telefono VARCHAR(20),
-    Turno VARCHAR(20)
+    Turno VARCHAR(20),
+    Password_hash VARCHAR(255) NOT NULL,
+    Rol VARCHAR(20) NOT NULL DEFAULT 'panolero'
 );
 
 CREATE TABLE Ejemplar_Individual (
@@ -74,20 +77,19 @@ CREATE TABLE Prestamo (
 CREATE TABLE Detalle_prestamo (
     Id_detalle_prestamo INT PRIMARY KEY,
     Id_prestamo INT,
-    Id_ejemplar INT,
+    Id_ejemplar INT NULL,
+    Id_herramienta INT NULL,
     Observaciones VARCHAR(255),
     Cantidad_devuelta INT,
     Estado_devolucion VARCHAR(30),
     Fecha_hora_devolucion DATETIME,
     Cantidad_prestada INT,
     FOREIGN KEY (Id_prestamo) REFERENCES Prestamo(Id_prestamo),
-    FOREIGN KEY (Id_ejemplar) REFERENCES Ejemplar_Individual(Id_ejemplar)
+    FOREIGN KEY (Id_ejemplar) REFERENCES Ejemplar_Individual(Id_ejemplar),
+    FOREIGN KEY (Id_herramienta) REFERENCES Herramientas(Id_herramienta),
+    CHECK ((Id_ejemplar IS NOT NULL AND Id_herramienta IS NULL) OR (Id_ejemplar IS NULL AND Id_herramienta IS NOT NULL))
 );
 
--- ---------------------------------------------------------------
--- DATOS INICIALES (según el cuestionario a Natalia, encargada del pañol)
--- Prestamo, Detalle_prestamo y Movimiento_stock arrancan vacías.
--- ---------------------------------------------------------------
 
 INSERT INTO Ubicacion
 (Id_ubicacion, Nombre_panel, Descripcion)
@@ -97,20 +99,18 @@ VALUES
 (3, 'Panel 3', 'Escuadras'),
 (4, 'Panel 4', 'Soldadoras, amoladoras y guantes');
 
--- Categorías: Manuales, Medición, Eléctricas y Consumibles.
--- Las cantidades son un punto de partida: se ajustan desde el sistema.
 INSERT INTO Herramientas
-(Id_herramienta, Id_ubicacion, Categoria, Consumible, Nombre_herramienta, Cantidad_disponible, Cantidad_total, Stock_minimo)
+(Id_herramienta, Id_ubicacion, Categoria, Consumible, Nombre_herramienta, Cantidad_disponible, Cantidad_total, Stock_minimo, Es_individual)
 VALUES
-(1, 1, 'Manuales',    FALSE, 'Alicate',        20, 20, 5),
-(2, 1, 'Manuales',    FALSE, 'Pinza',          15, 15, 4),
-(3, 2, 'Manuales',    FALSE, 'Destornillador', 25, 25, 6),
-(4, 2, 'Manuales',    FALSE, 'Llave',          10, 10, 3),
-(5, 2, 'Manuales',    FALSE, 'Lima',           18, 18, 5),
-(6, 3, 'Medición',    FALSE, 'Escuadra',       12, 12, 4),
-(7, 4, 'Eléctricas',  FALSE, 'Soldadora',       3,  3, 2),
-(8, 4, 'Eléctricas',  FALSE, 'Amoladora',       3,  3, 2),
-(9, 4, 'Consumibles', TRUE,  'Guantes (par)',  40, 40, 15);
+(1, 1, 'Manuales',    FALSE, 'Alicate',        20, 20, 5, FALSE),
+(2, 1, 'Manuales',    FALSE, 'Pinza',          15, 15, 4, FALSE),
+(3, 2, 'Manuales',    FALSE, 'Destornillador', 25, 25, 6, FALSE),
+(4, 2, 'Manuales',    FALSE, 'Llave',          10, 10, 3, FALSE),
+(5, 2, 'Manuales',    FALSE, 'Lima',           18, 18, 5, FALSE),
+(6, 3, 'Medición',    FALSE, 'Escuadra',       12, 12, 4, FALSE),
+(7, 4, 'Eléctricas',  FALSE, 'Soldadora',       3,  3, 2, TRUE),
+(8, 4, 'Eléctricas',  FALSE, 'Amoladora',       3,  3, 2, TRUE),
+(9, 4, 'Consumibles', TRUE,  'Guantes (par)',  40, 40, 15, FALSE);
 
 INSERT INTO Profesor
 (Id_profesor, Apellido, Nombre)
@@ -119,31 +119,18 @@ VALUES
 (2, 'Pérez', 'Julián'),
 (3, 'Rossi', 'Carlos');
 
--- Solo dos usuarios: la cuenta de administración y la pañolera.
--- Administración entra con el usuario "admin" (la clave está en api/config.php).
--- Los pañoleros entran con su DNI como usuario y como contraseña.
--- (El DNI de Natalia es un dato de prueba: se corrige desde Administración.)
 INSERT INTO Usuario
-(DNI_usuario, Apellido, Nombre, Telefono, Turno)
+(DNI_usuario, Apellido, Nombre, Telefono, Turno, Password_hash, Rol)
 VALUES
-('admin',    'Administración', 'Cuenta', NULL, 'Administración'),
-('27485743', 'Costa', 'Natalia', NULL, 'Mañana');
+('admin', 'Administración', 'Cuenta', NULL, 'Administración', '$2y$12$o1z.Hh50lB52CTmZERDXQOF0N1Sb4NoGgDtxgMSZqbqbhqDQwzm8S', 'admin'),
+('27485743', 'Costa', 'Natalia', NULL, 'Mañana', '$2y$12$AzIXqqP6dKKaUSOJdtGWUOMqXwOPitR/VZ2VQuJvxNVpeiYfEpQBG', 'panolero');
 
--- Equipos que se identifican uno por uno (eléctricos): Modelo guarda el nombre del equipo.
--- El resto de las herramientas tiene una sola fila "general" (Modelo NULL) que representa a todas las unidades.
 INSERT INTO Ejemplar_Individual
 (Id_ejemplar, Id_herramienta, Modelo, Estado_actual, Marca)
 VALUES
-(1,  1, NULL, 'Disponible', NULL),
-(2,  2, NULL, 'Disponible', NULL),
-(3,  3, NULL, 'Disponible', NULL),
-(4,  4, NULL, 'Disponible', NULL),
-(5,  5, NULL, 'Disponible', NULL),
-(6,  6, NULL, 'Disponible', NULL),
-(7,  7, 'Soldadora #1', 'Disponible', NULL),
-(8,  7, 'Soldadora #2', 'Disponible', NULL),
-(9,  7, 'Soldadora #3', 'Disponible', NULL),
-(10, 8, 'Amoladora #1', 'Disponible', NULL),
-(11, 8, 'Amoladora #2', 'Disponible', NULL),
-(12, 8, 'Amoladora #3', 'Disponible', NULL),
-(13, 9, NULL, 'Disponible', NULL);
+(1, 7, 'Soldadora #1', 'Disponible', 'Sin especificar'),
+(2, 7, 'Soldadora #2', 'Disponible', 'Sin especificar'),
+(3, 7, 'Soldadora #3', 'Disponible', 'Sin especificar'),
+(4, 8, 'Amoladora #1', 'Disponible', 'Sin especificar'),
+(5, 8, 'Amoladora #2', 'Disponible', 'Sin especificar'),
+(6, 8, 'Amoladora #3', 'Disponible', 'Sin especificar');
