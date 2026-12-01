@@ -1,5 +1,4 @@
 <?php
-// Movimientos de stock.
 
 function listarMovimientos($filtros) {
     global $config;
