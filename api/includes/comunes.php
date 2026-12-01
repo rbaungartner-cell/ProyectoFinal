@@ -1,5 +1,4 @@
 <?php
-// Funciones que usa toda la API.
 
 session_start();
 header('Content-Type: application/json; charset=utf-8');
@@ -56,7 +55,6 @@ function fila($sql, $parametros = array()) {
     return $resultado;
 }
 
-// Las tablas usan el último número más uno como nuevo ID.
 function nuevoId($tabla, $columna) {
     global $pdo;
     $consulta = $pdo->query("SELECT COALESCE(MAX($columna), 0) + 1 FROM $tabla FOR UPDATE");
@@ -108,7 +106,6 @@ function vacio($texto) {
     return false;
 }
 
-// Reglas de turnos y fechas.
 function turnoDe($fecha) {
     global $config;
     $hora = (new DateTime($fecha))->format('H:i');
@@ -138,13 +135,9 @@ function limiteDe($retiro) {
     return $limite->format('Y-m-d H:i:s');
 }
 
-function esIndividual($categoria) {
-    global $config;
-
-    foreach ($config['categorias_individuales'] as $categoriaIndividual) {
-        if (minusculas($categoriaIndividual) === minusculas(trim($categoria))) {
-            return true;
-        }
+function esIndividual($herramienta) {
+    if (is_array($herramienta) && isset($herramienta['Es_individual'])) {
+        return (bool) $herramienta['Es_individual'];
     }
 
     return false;
@@ -160,7 +153,6 @@ function nombreCompleto($usuario) {
     return trim($usuario['Nombre'] . ' ' . $usuario['Apellido']);
 }
 
-// Sesión y permisos.
 function usuarioActual() {
     if (empty($_SESSION['dni'])) {
         falla('Iniciá sesión para continuar.', 401);
@@ -178,10 +170,7 @@ function usuarioActual() {
 function datosSesion($usuario) {
     global $config;
 
-    $esAdmin = false;
-    if ($usuario['DNI_usuario'] === $config['dni_admin']) {
-        $esAdmin = true;
-    }
+    $esAdmin = isset($usuario['Rol']) && $usuario['Rol'] === 'admin';
 
     return array(
         'DNI_usuario' => $usuario['DNI_usuario'],
@@ -189,14 +178,15 @@ function datosSesion($usuario) {
         'Nombre' => $usuario['Nombre'],
         'Turno' => $usuario['Turno'],
         'nombre_completo' => nombreCompleto($usuario),
-        'es_admin' => $esAdmin
+        'es_admin' => $esAdmin,
+        'Rol' => isset($usuario['Rol']) ? $usuario['Rol'] : 'panolero'
     );
 }
 
 function soloAdmin($usuario) {
     global $config;
 
-    if ($usuario['DNI_usuario'] !== $config['dni_admin']) {
+    if (!isset($usuario['Rol']) || $usuario['Rol'] !== 'admin') {
         falla('Esta acción es solo para administración.', 403);
     }
 }
@@ -224,14 +214,7 @@ function iniciarSesion($datos) {
         falla('Usuario o contraseña incorrectos.', 401);
     }
 
-    // Administración usa una clave fija; el resto usa su DNI.
-    if ($usuario['DNI_usuario'] === $config['dni_admin']) {
-        $claveCorrecta = $config['clave_admin'];
-    } else {
-        $claveCorrecta = $usuario['DNI_usuario'];
-    }
-
-    if (!hash_equals((string) $claveCorrecta, $clave)) {
+    if (empty($usuario['Password_hash']) || !password_verify($clave, $usuario['Password_hash'])) {
         falla('Usuario o contraseña incorrectos.', 401);
     }
 
