@@ -1,5 +1,4 @@
 <?php
-// Recibe los pedidos y llama a la función correspondiente.
 
 require_once __DIR__ . '/includes/comunes.php';
 require_once __DIR__ . '/includes/inventario.php';
@@ -49,7 +48,6 @@ try {
 
     $pdo = conectar($config);
 
-    // El login y el cierre no necesitan una sesión abierta.
     if ($recurso === 'login' && $metodo === 'POST') {
         responder(iniciarSesion($datos));
     }
@@ -84,7 +82,15 @@ try {
             break;
 
         case 'profesores':
-            responder(filas('SELECT * FROM Profesor ORDER BY Apellido, Nombre'));
+            if ($metodo === 'GET') { responder(filas('SELECT * FROM Profesor ORDER BY Apellido, Nombre')); }
+            soloAdmin($usuario);
+            if ($metodo === 'POST') { responder(crearProfesor($datos), 201); }
+            if ($metodo === 'PATCH' && $id > 0) { editarProfesor($id, $datos); responder(array('ok' => true)); }
+            if ($metodo === 'DELETE' && $id > 0) { eliminarProfesor($id); responder(array('ok' => true)); }
+            break;
+
+        case 'categorias':
+            responder(array_column(filas('SELECT DISTINCT Categoria FROM Herramientas ORDER BY Categoria'), 'Categoria'));
             break;
 
         case 'herramientas':
@@ -94,12 +100,19 @@ try {
             if ($metodo === 'POST' && $id === 0) {
                 responder(crearHerramienta($usuario, $datos), 201);
             }
+            if ($metodo === 'PATCH' && $id > 0 && $accion === '') {
+                soloAdmin($usuario); editarHerramienta($id, $datos); responder(array('ok' => true));
+            }
             if ($metodo === 'POST' && $accion === 'reposicion') {
                 reponerHerramienta($usuario, $id, $datos);
                 responder(array('ok' => true));
             }
             if ($metodo === 'POST' && $accion === 'reparacion') {
                 sacarDeDisponibles($usuario, $id, $datos, 'En reparacion', false);
+                responder(array('ok' => true));
+            }
+            if ($metodo === 'POST' && $accion === 'reparacion-devolucion') {
+                devolverDeReparacion($usuario, $id, $datos);
                 responder(array('ok' => true));
             }
             if ($metodo === 'POST' && $accion === 'baja') {
@@ -156,6 +169,10 @@ try {
             if ($metodo === 'POST') {
                 agregarPersonal($datos);
                 responder(array('ok' => true), 201);
+            }
+            if ($metodo === 'PATCH' && isset($partes[1])) {
+                editarPersonal(urldecode($partes[1]), $datos);
+                responder(array('ok' => true));
             }
             if ($metodo === 'DELETE' && isset($partes[1])) {
                 eliminarPersonal($usuario, urldecode($partes[1]));
